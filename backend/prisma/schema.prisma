@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String?
+  googleId     String?  @unique
+  avatarUrl    String?
+  name         String
+  createdAt    DateTime @default(now())
+
+  coupleMember  CoupleMember?
+  personality   PersonalityProfile?
+  links         LinkAccount[]
+  tasteEntries  TasteEntry[]
+  boardItems    BoardItem[]         @relation("BoardItemCreator")
+  itemEstimates ItemEstimate[]
+}
+
+model Couple {
+  id            String               @id @default(uuid())
+  code          String               @unique @default(cuid())
+  members       CoupleMember[]
+  compatibility CoupleCompatibility?
+  board         BoardItem[]
+  createdAt     DateTime             @default(now())
+}
+
+model CoupleMember {
+  id       String   @id @default(uuid())
+  userId   String   @unique
+  coupleId String
+  user     User     @relation(fields: [userId], references: [id])
+  couple   Couple   @relation(fields: [coupleId], references: [id])
+  joinedAt DateTime @default(now())
+
+  @@unique([userId, coupleId])
+}
+
+model PersonalityProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  scores    Json // dimensões normalizadas do perfil (ex: aventura, social, planejamento, abertura)
+  createdAt DateTime @default(now())
+}
+
+model CoupleCompatibility {
+  id        String   @id @default(uuid())
+  coupleId  String   @unique
+  couple    Couple   @relation(fields: [coupleId], references: [id])
+  score     Int // 0-100
+  factors   Json // detalhamento por dimensão de compatibilidade
+  updatedAt DateTime @default(now())
+}
+
+model BoardItem {
+  id         String         @id @default(uuid())
+  coupleId   String
+  couple     Couple         @relation(fields: [coupleId], references: [id])
+  type       String // MOVIE | SERIE | BOOK | MUSIC
+  externalId String? // ID TMDB/ISBN/Spotify etc.
+  title      String
+  creatorId  String
+  creator    User           @relation("BoardItemCreator", fields: [creatorId], references: [id])
+  estimates  ItemEstimate[]
+  createdAt  DateTime       @default(now())
+}
+
+model ItemEstimate {
+  id               String    @id @default(uuid())
+  boardItemId      String
+  boardItem        BoardItem @relation(fields: [boardItemId], references: [id])
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  estimatedLikePct Int // 0-100
+  justification    String?
+  updatedAt        DateTime  @default(now())
+
+  @@unique([boardItemId, userId])
+}
+
+model LinkAccount {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  provider     String // SPOTIFY | LETTERBOXD
+  providerId   String?
+  accessToken  String? // em produção, criptografar antes de gravar
+  refreshToken String?
+  connectedAt  DateTime @default(now())
+
+  @@unique([userId, provider], name: "userId_provider")
+}
+
+model TasteEntry {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source     String // SPOTIFY | LETTERBOXD | BOOK
+  itemType   String // MUSIC | MOVIE | SERIE | BOOK
+  externalId String
+  title      String
+  creator    String?
+  genres     String[] @default([])
+  rating     Float?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, source, externalId])
+  @@index([userId, itemType])
+}

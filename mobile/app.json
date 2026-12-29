@@ -1,0 +1,70 @@
+{
+  "expo": {
+    "name": "Romeu & Julieta",
+    "slug": "romeujulieta",
+    "version": "1.0.0",
+    "scheme": "romeujulieta",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.romeujulieta.app",
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "romeujulieta"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.romeujulieta.app",
+      "intentFilters": [
+        {
+          "action": "android.intent.action.VIEW",
+          "category": [
+            "android.intent.category.DEFAULT",
+            "android.intent.category.BROWSABLE"
+          ],
+          "data": [
+            {
+              "scheme": "romeujulieta",
+              "host": "auth"
+            }
+          ]
+        }
+      ]
+    },
+    "web": {},
+    "plugins": [
+      "expo-router",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidKeyStore": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permita que Romeu & Julieta escolha uma foto para seu perfil."
+        }
+      ],
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "5fe5d407-ccf6-467b-b470-c75636a62912"
+      }
+    }
+  }
+}

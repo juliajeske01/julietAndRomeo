@@ -1,0 +1,43 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: romeujulieta-db
+    environment:
+      POSTGRES_USER: romeujulieta
+      POSTGRES_PASSWORD: romeujulieta123
+      POSTGRES_DB: romeujulieta
+    ports:
+      - "5432:5432"
+    volumes:
+      - romeujulieta_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U romeujulieta -d romeujulieta"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: romeujulieta-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://romeujulieta:romeujulieta123@postgres:5432/romeujulieta?schema=public
+      JWT_SECRET: dev_secret_change_in_production
+      JWT_EXPIRES_IN: 7d
+      PORT: 3333
+      NODE_ENV: development
+      SPOTIFY_MOCK_MODE: "true"
+      LETTERBOXD_MOCK_MODE: "true"
+    ports:
+      - "3333:3333"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    command: sh -c "npx prisma migrate deploy && npm run dev"
+
+volumes:
+  romeujulieta_postgres_data:
