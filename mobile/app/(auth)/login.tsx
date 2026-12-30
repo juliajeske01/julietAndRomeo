@@ -18,13 +18,14 @@ export default function LoginScreen() {
   const [senha, setSenha] = useState('');
 
   const entrar = async () => {
-    if (!email || !senha) {
+    const emailNormalizado = email.trim();
+    if (!emailNormalizado || !senha) {
       alerta.aviso('Campos obrigatórios', 'Preencha e-mail e senha.');
       return;
     }
     setCarregando(true);
     try {
-      const resp = await api.post('/auth/login', { email, password: senha });
+      const resp = await api.post('/auth/login', { email: emailNormalizado, password: senha });
       const { token, user, couple } = resp.data;
       setSession(token, user);
       if (couple) setCouple(couple);

@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, TurboModuleRegistry, View } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import AlertaHost from '@/components/AlertaHost';
 import { Text } from '@/components/Texto';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,6 +13,15 @@ import { Slot } from 'expo-router';
 import { queryClient } from '@/lib/query';
 import { fontesPrincipais, fontesReserva } from '@/constants/fonts';
 import { colors, gradienteRomantico } from '@/constants/colors';
+
+// TEMPORÁRIO: mostra no terminal do Metro se o app instalado é a build nova. Remover após confirmar.
+if (__DEV__) {
+  const temModulo = (nome: string) => (requireOptionalNativeModule(nome) ? 'sim' : 'NÃO');
+  console.log(
+    `[BUILD] fotos: ${temModulo('ExponentImagePicker')} | copiar: ${temModulo('ExpoClipboard')} | ` +
+      `google: ${TurboModuleRegistry.get('RNGoogleSignin') ? 'sim' : 'NÃO'}`
+  );
+}
 
 export default function RootLayout() {
   const [fontLoadAttempt, setFontLoadAttempt] = useState(0);

@@ -27,12 +27,16 @@ cp .env.example .env
 # Edite o .env com a URL da sua API (ex: http://192.168.15.10:3333)
 ```
 
-Para login Google, configure `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` e
-`EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` no `mobile/.env`; para iOS, configure
-também `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`. No `backend/.env`, `GOOGLE_CLIENT_ID`
-deve conter os IDs aceitos separados por vírgula. O callback OAuth com scheme
-próprio precisa de um development build; o Expo Go não permite registrar o
-scheme nativo `romeujulieta` necessário para esse fluxo.
+### Login com Google (Android)
+
+Usa o login nativo (`@react-native-google-signin/google-signin`). O Google não aceita mais retorno por scheme próprio no Android.
+
+1. No Google Cloud, crie um client ID do tipo **Aplicativo da Web** e outro do tipo **Android**, no mesmo projeto.
+2. No do Android, informe o pacote `com.romeujulieta.app` e o SHA-1 da chave que assina o app. Cada chave exige um client ID Android próprio:
+   - build pelo EAS: `npx eas-cli credentials -p android`
+   - build local: `keytool -list -v -keystore android/app/debug.keystore -storepass android`
+3. Coloque o client ID **Web** em `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`mobile/.env`) e em `GOOGLE_CLIENT_ID` (`backend/.env`).
+4. Gere e instale o app de novo. Não funciona no Expo Go. No iOS ainda não está configurado.
 
 ## 🚀 Execução local
 
