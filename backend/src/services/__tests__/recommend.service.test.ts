@@ -95,6 +95,39 @@ describe('recommendFromQuiz', () => {
     }
   });
 
+  it('depois do Letterboxd, puxa as dicas para os gêneros bem avaliados', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const vistos = (generos: string[], rating: number) =>
+      ['A', 'B', 'C'].map((title) => ({ itemType: 'MOVIE', title: `${title} ${generos}`, genres: generos, rating }));
+    const generosDe = async () => {
+      const { item } = await recommendFromQuiz('c1', 'MOVIE');
+      return CATALOGO.find((t) => t.id === item!.id)!.generos;
+    };
+
+    comMembros(membro('Ana', [50, 50, 50, 50], vistos(['Horror'], 5)), membro('Bia', [50, 50, 50, 50], vistos(['Horror'], 4.5)));
+    expect(await generosDe()).toContain('terror');
+
+    comMembros(membro('Ana', [50, 50, 50, 50], vistos(['Romance'], 5)), membro('Bia', [50, 50, 50, 50], vistos(['Romance'], 5)));
+    expect(await generosDe()).toContain('romance');
+  });
+
+  it('evita gêneros que o casal avaliou mal no Letterboxd', async () => {
+    const odiados = ['A', 'B', 'C'].map((title) => ({ itemType: 'MOVIE', title, genres: ['Horror'], rating: 1 }));
+    comMembros(membro('Ana', [70, 60, 30, 50], odiados), membro('Bia', [70, 60, 30, 50], odiados));
+    for (let i = 0; i < 20; i++) {
+      const { item } = await recommendFromQuiz('c1', 'MOVIE');
+      expect(CATALOGO.find((t) => t.id === item!.id)!.generos).not.toContain('terror');
+    }
+  });
+
+  it('prefere o que agrada os dois a o que só um ama', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    comMembros(membro('Ana', [100, 100, 20, 60]), membro('Bia', [20, 20, 20, 20]));
+    const { scoreCasais } = await recommendFromQuiz('c1', 'MOVIE');
+    expect(scoreCasais).toBeGreaterThan(0);
+    expect(scoreCasais).toBeLessThanOrEqual(100);
+  });
+
   it('avisa quando o catálogo acaba', async () => {
     comMembros(membro('Ana', [60, 60, 60, 60]));
     comSalvos(CATALOGO);

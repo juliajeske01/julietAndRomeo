@@ -1,7 +1,8 @@
 import { prisma } from '../lib/prisma';
 import { CATALOGO, type TituloCatalogo } from '../data/catalogo';
 import { GENEROS } from '../data/generos';
-import { estimarTitulo, montarPerfil, type Dimension, type PerfilGosto } from './estimate.service';
+import { montarPerfil, type Dimension, type PerfilGosto } from './estimate.service';
+import { buscarMaisProximos } from './vetor.service';
 import { normalizeTitle } from './taste.service';
 
 /** Sorteia entre os mais compatíveis, para a dica variar sem perder a afinidade. */
@@ -103,16 +104,12 @@ export async function recommendFromQuiz(coupleId: string, type?: string, exclude
   );
   const candidatos = preferir(semEvitados, (titulo) => titulo.id !== excludeId);
 
-  const melhores = candidatos
-    .map((titulo) => {
-      const total = perfis.reduce(
-        (soma, perfil) => soma + estimarTitulo(perfil, { type: titulo.type, externalId: titulo.id }).pct,
-        0
-      );
-      return { titulo, score: Math.round(total / perfis.length) };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, TAMANHO_SORTEIO);
+  // Busca vetorial: o catálogo inteiro cabe em memória, então comparamos com todos.
+  const melhores = buscarMaisProximos(
+    perfis.map(({ vetor }) => vetor),
+    candidatos,
+    TAMANHO_SORTEIO
+  );
 
   if (melhores.length === 0) {
     return {
@@ -128,7 +125,7 @@ export async function recommendFromQuiz(coupleId: string, type?: string, exclude
 
   return {
     item: { id: titulo.id, type: titulo.type, title: titulo.title },
-    scoreCasais: score,
+    scoreCasais: Math.round(score * 100),
     needsQuiz: false,
     reason: explicar(titulo, perfis) + aviso,
   };

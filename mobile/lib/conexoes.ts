@@ -4,7 +4,8 @@ import { useAuthStore } from '@/lib/store';
 
 export interface Conexoes {
   spotify: { available: boolean; connected: boolean };
-  letterboxd: { username: string | null };
+  /** `importando`: o histórico completo está sendo lido (leva alguns minutos). */
+  letterboxd: { username: string | null; importando: { filmes: number } | null };
 }
 
 export function useConexoes() {
@@ -13,5 +14,7 @@ export function useConexoes() {
     queryKey: ['conexoes', userId],
     queryFn: async () => (await api.get<Conexoes>('/links/status')).data,
     enabled: !!userId,
+    // Enquanto o histórico completo é importado, acompanha o andamento.
+    refetchInterval: (query) => (query.state.data?.letterboxd.importando ? 4000 : false),
   });
 }

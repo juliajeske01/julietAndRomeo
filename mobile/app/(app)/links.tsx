@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -45,14 +45,28 @@ export default function LinksScreen() {
       )
     );
 
+  // Quando a importação do histórico completo termina, as estimativas já foram refeitas.
+  const importando = Boolean(conexoes?.letterboxd.importando);
+  const importavaAntes = useRef(importando);
+  useEffect(() => {
+    if (importavaAntes.current && !importando) void atualizarTelas();
+    importavaAntes.current = importando;
+  }, [importando]);
+
   const avisarImportacao = (provedor: Provedor, total: number) => {
-    const itens = provedor === 'spotify' ? 'músicas' : 'filmes';
+    if (provedor === 'letterboxd') {
+      alerta.sucesso(
+        NOMES[provedor],
+        `${total} filmes recentes já entraram. Agora vou ler seu histórico completo; leva alguns minutos e as dicas melhoram quando terminar.`
+      );
+      return;
+    }
     if (total === 0) {
-      alerta.aviso(NOMES[provedor], `Conta conectada, mas ainda não encontrei ${itens} no seu histórico.`);
+      alerta.aviso(NOMES[provedor], 'Conta conectada, mas ainda não encontrei músicas no seu histórico.');
     } else {
       alerta.sucesso(
         NOMES[provedor],
-        `${total} ${itens} no seu histórico. Vou usar isso para acertar nas próximas dicas!`
+        `${total} músicas no seu histórico. Vou usar isso para acertar nas próximas dicas!`
       );
     }
   };
@@ -201,10 +215,16 @@ export default function LinksScreen() {
               <Text style={styles.statusConexao}>
                 {estado(letterboxd?.username ? `Conectado como @${letterboxd.username}` : 'Não conectado')}
               </Text>
+              {letterboxd?.importando && (
+                <Text style={styles.statusConexao}>
+                  Lendo o histórico completo... {letterboxd.importando.filmes} filmes
+                </Text>
+              )}
             </View>
           </View>
           <Text style={styles.descricaoConexao}>
-            Uso os filmes do seu diário público para entender seu gosto e não sugerir o que você já viu.
+            Uso todos os filmes do seu perfil público, com as suas notas, para entender seu gosto e não
+            sugerir o que você já viu.
           </Text>
 
           {letterboxd?.username
@@ -239,14 +259,14 @@ export default function LinksScreen() {
             accessibilityRole="button"
           >
             <Text style={styles.textoAcaoSecundaria}>
-              {mostrarCsv ? 'Fechar importação' : 'Importar histórico completo (CSV)'}
+              {mostrarCsv ? 'Fechar importação' : 'Importar por arquivo (CSV)'}
             </Text>
           </TouchableOpacity>
           {mostrarCsv && (
             <>
               <Text style={styles.descricaoConexao}>
-                O diário traz só os filmes mais recentes. Para importar tudo, exporte seus dados no site
-                do Letterboxd e cole aqui o conteúdo de ratings.csv ou watched.csv.
+                Se a leitura automática do perfil falhar, exporte seus dados no site do Letterboxd e cole
+                aqui o conteúdo de ratings.csv ou watched.csv.
               </Text>
               <TextInput
                 style={[styles.inputLetterboxd, styles.inputCsv]}
@@ -287,8 +307,15 @@ export default function LinksScreen() {
             </View>
           </View>
           <Text style={styles.descricaoConexao}>
-            Uso suas músicas mais ouvidas dos últimos meses para descobrir o que combina com vocês.
+            Uso suas músicas mais ouvidas e as que você tocou por último para descobrir o que combina
+            com vocês.
           </Text>
+          <View style={styles.avisoPremium} accessibilityRole="text">
+            <Text style={styles.textoAvisoPremium}>
+              ⚠️ Só dá para conectar com uma conta Spotify Premium. Contas gratuitas não são aceitas
+              pelo Spotify.
+            </Text>
+          </View>
           {spotify?.connected
             ? acoesConectado('spotify')
             : spotify?.available && (
@@ -393,6 +420,20 @@ const styles = StyleSheet.create({
     color: '#6B5B55',
     lineHeight: 19,
     marginBottom: 14,
+  },
+  avisoPremium: {
+    backgroundColor: '#FFF6D6',
+    borderColor: colors.amareloPastel,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 14,
+  },
+  textoAvisoPremium: {
+    fontSize: 13,
+    color: '#6B5B55',
+    lineHeight: 19,
   },
   inputLetterboxd: {
     width: '100%',

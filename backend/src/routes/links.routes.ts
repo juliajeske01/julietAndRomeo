@@ -10,6 +10,7 @@ import {
 import { prisma } from '../lib/prisma';
 import {
   LinkError,
+  completarGenerosSpotify,
   connectSpotify,
   getSpotifyAuth,
   isSpotifyConfigured,
@@ -18,6 +19,8 @@ import {
 import {
   connectLetterboxd,
   importLetterboxdCsv,
+  importacaoEmAndamento,
+  importarHistoricoCompleto,
   syncLetterboxd,
 } from '../services/letterboxd.service';
 import { recalculateUserEstimates } from '../services/estimate.service';
@@ -33,6 +36,13 @@ function responderErro(res: Response, error: unknown, mensagem: string) {
   return res.status(500).json({ error: mensagem });
 }
 
+/** O diário (RSS) responde na hora; o histórico completo chega depois e refaz as estimativas. */
+function importarHistoricoEmSegundoPlano(userId: string, username: string) {
+  void importarHistoricoCompleto(userId, username)
+    .then((total) => (total ? recalculateUserEstimates(userId) : undefined))
+    .catch((error) => console.error('Histórico completo do Letterboxd:', error));
+}
+
 router.get('/status', authenticate, async (req: AuthRequest, res) => {
   try {
     const links = await prisma.linkAccount.findMany({ where: { userId: req.userId! } });
@@ -44,7 +54,10 @@ router.get('/status', authenticate, async (req: AuthRequest, res) => {
         // Conexões do antigo modo de demonstração não são contas reais.
         connected: Boolean(spotify?.accessToken && !spotify.accessToken.startsWith('mock_')),
       },
-      letterboxd: { username: letterboxd?.providerId ?? null },
+      letterboxd: {
+        username: letterboxd?.providerId ?? null,
+        importando: importacaoEmAndamento(req.userId!),
+      },
     });
   } catch (error) {
     return responderErro(res, error, 'Erro ao consultar suas conexões');
@@ -93,8 +106,13 @@ router.post(
 
 router.post('/spotify/sync', authenticate, async (req: AuthRequest, res) => {
   try {
-    const synced = await syncSpotifyTaste(req.userId!);
-    await recalculateUserEstimates(req.userId!);
+    const userId = req.userId!;
+    const { synced, artistas } = await syncSpotifyTaste(userId);
+    await recalculateUserEstimates(userId);
+    // Os gêneros vêm do Deezer aos poucos: as dicas melhoram assim que terminar.
+    void completarGenerosSpotify(userId, artistas)
+      .then((atualizadas) => (atualizadas > 0 ? recalculateUserEstimates(userId) : undefined))
+      .catch((error) => console.error('Gêneros do Spotify:', error));
     return res.json({ synced });
   } catch (error) {
     return responderErro(res, error, 'Não foi possível sincronizar o Spotify');
@@ -137,6 +155,7 @@ router.post(
     try {
       const result = await connectLetterboxd(req.userId!, req.body.username);
       await recalculateUserEstimates(req.userId!);
+      importarHistoricoEmSegundoPlano(req.userId!, result.username);
       return res.json(result);
     } catch (error) {
       return responderErro(res, error, 'Erro ao conectar o Letterboxd');
@@ -146,8 +165,9 @@ router.post(
 
 router.post('/letterboxd/sync', authenticate, async (req: AuthRequest, res) => {
   try {
-    const synced = await syncLetterboxd(req.userId!);
+    const { username, synced } = await syncLetterboxd(req.userId!);
     await recalculateUserEstimates(req.userId!);
+    importarHistoricoEmSegundoPlano(req.userId!, username);
     return res.json({ synced });
   } catch (error) {
     return responderErro(res, error, 'Não foi possível sincronizar o Letterboxd');

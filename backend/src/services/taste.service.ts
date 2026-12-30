@@ -12,6 +12,8 @@ export interface TasteEntryInput {
   rating?: number;
 }
 
+const LOTE = 200;
+
 export async function saveTasteEntries(
   userId: string,
   source: TasteSource,
@@ -19,30 +21,33 @@ export async function saveTasteEntries(
 ): Promise<number> {
   if (entries.length === 0) return 0;
 
-  await prisma.$transaction(
-    entries.map((entry) => prisma.tasteEntry.upsert({
-      where: {
-        userId_source_externalId: {
+  // Em lotes: um histórico completo do Letterboxd passa de mil filmes.
+  for (let i = 0; i < entries.length; i += LOTE) {
+    await prisma.$transaction(
+      entries.slice(i, i + LOTE).map((entry) => prisma.tasteEntry.upsert({
+        where: {
+          userId_source_externalId: {
+            userId,
+            source,
+            externalId: entry.externalId,
+          },
+        },
+        update: {
+          itemType: entry.itemType,
+          title: entry.title,
+          creator: entry.creator,
+          genres: entry.genres ?? [],
+          rating: entry.rating,
+        },
+        create: {
           userId,
           source,
-          externalId: entry.externalId,
+          ...entry,
+          genres: entry.genres ?? [],
         },
-      },
-      update: {
-        itemType: entry.itemType,
-        title: entry.title,
-        creator: entry.creator,
-        genres: entry.genres ?? [],
-        rating: entry.rating,
-      },
-      create: {
-        userId,
-        source,
-        ...entry,
-        genres: entry.genres ?? [],
-      },
-    }))
-  );
+      }))
+    );
+  }
 
   return entries.length;
 }

@@ -2,22 +2,21 @@ import { prisma } from '../lib/prisma';
 import { CATALOGO, tituloDoCatalogo, type TituloCatalogo } from '../data/catalogo';
 import { GENEROS, dominioDoTipo, type Genero } from '../data/generos';
 import { normalizeTitle } from './taste.service';
+import {
+  DIMENSOES,
+  proximidade,
+  similaridade,
+  vetorDoCatalogo,
+  vetorizar,
+  type Dimension,
+  type Notas,
+  type PesosGenero,
+  type Vetor,
+} from './vetor.service';
 
-export type Dimension = 'aventura' | 'social' | 'planejamento' | 'abertura';
-
-export interface PersonalityScores {
-  aventura: number;
-  social: number;
-  planejamento: number;
-  abertura: number;
-}
-
-export interface ItemTraits {
-  aventura: number;
-  social: number;
-  planejamento: number;
-  abertura: number;
-}
+export type { Dimension };
+export type PersonalityScores = Notas;
+export type ItemTraits = Notas;
 
 export function normalizeScores(scores: any): PersonalityScores {
   const defaults: PersonalityScores = {
@@ -28,10 +27,9 @@ export function normalizeScores(scores: any): PersonalityScores {
   };
   if (!scores || typeof scores !== 'object') return defaults;
 
-  const dims: Dimension[] = ['aventura', 'social', 'planejamento', 'abertura'];
   const result: PersonalityScores = { ...defaults };
 
-  for (const dim of dims) {
+  for (const dim of DIMENSOES) {
     const raw = scores[dim];
     const num = Number(raw);
     result[dim] = Number.isFinite(num) ? Math.min(100, Math.max(0, num)) : 50;
@@ -64,17 +62,8 @@ export function estimateLikePercentage(
   itemTraits?: Partial<ItemTraits>
 ): { pct: number; justification: string } {
   const traits: ItemTraits = { ...defaultTraitsByType(itemType), ...itemTraits };
-  const dims: Dimension[] = ['aventura', 'social', 'planejamento', 'abertura'];
-
-  let totalDiff = 0;
-  for (const dim of dims) {
-    totalDiff += Math.abs(userScores[dim] - traits[dim]);
-  }
-
-  // Diferença máxima possível por dimensão = 100. 4 dims = 400.
-  const maxDiff = 400;
-  const similarity = 1 - totalDiff / maxDiff; // 0 a 1
-  const pct = Math.round(similarity * 100);
+  const dims = [...DIMENSOES];
+  const pct = Math.round(proximidade(vetorizar(userScores), vetorizar(traits)) * 100);
 
   const bestDim = dims.reduce((prev, curr) =>
     Math.abs(userScores[curr] - traits[curr]) < Math.abs(userScores[prev] - traits[prev])
@@ -109,8 +98,13 @@ export interface Historico {
 
 export interface PerfilGosto {
   scores: PersonalityScores;
+  /** Gêneros que dá para citar como favoritos nas explicações. */
   gosta: Set<Genero>;
   evita: Set<Genero>;
+  /** Gosto por gênero de -1 a 1 (quiz + histórico). */
+  pesos: PesosGenero;
+  /** Posição da pessoa no espaço vetorial (personalidade + gosto por gênero). */
+  vetor: Vetor;
 }
 
 const HISTORICO_SELECT = {
@@ -121,14 +115,47 @@ const HISTORICO_SELECT = {
   rating: true,
 } as const;
 
-/** Abaixo desta nota (0-5) o título não conta como gosto. */
+/** Abaixo desta nota (0-5) o título não conta como favorito. */
 const NOTA_MINIMA = 3.5;
 const GENEROS_POR_DOMINIO = 3;
+/**
+ * Divisor das somas por gênero: com poucos itens, cada um conta bastante; com milhares,
+ * o gênero precisa ser uma fatia relevante do histórico para virar gosto forte.
+ */
+const ESCALA_MINIMA = 2;
+const FRACAO_DA_ESCALA = 0.15;
+/** Quanto o histórico pode mover a personalidade do quiz (no máximo). */
+const PESO_MAX_HISTORICO = 0.3;
+const PESO_POR_TITULO = 0.05;
 
 const artistaDe = (titulo: TituloCatalogo) => normalizeTitle(titulo.title.split(' — ')[1] ?? '');
 
+/**
+ * Quanto um título visto puxa o gosto: nota 5 → +1, 3 → 0, 1 → -1.
+ * Sem nota (Spotify, diário sem estrelas), conta como um gosto leve.
+ */
+export const pesoDaNota = (rating?: number | null) =>
+  rating == null ? 0.5 : Math.max(-1, Math.min(1, (rating - 3) / 2));
+
+/** Catálogo indexado por tipo + nome (ou artista, nas músicas): históricos têm milhares de itens. */
+const CATALOGO_POR_NOME = new Map<string, TituloCatalogo[]>();
+for (const titulo of CATALOGO) {
+  const nomes = titulo.type === 'MUSIC' ? [artistaDe(titulo)] : [titulo.title, titulo.originalTitle];
+  for (const nome of new Set(nomes.filter(Boolean).map((n) => normalizeTitle(n!)))) {
+    const chave = `${titulo.type}:${nome}`;
+    CATALOGO_POR_NOME.set(chave, [...(CATALOGO_POR_NOME.get(chave) ?? []), titulo]);
+  }
+}
+
+/** Títulos do catálogo que correspondem a um item importado (pelo nome ou pelo artista). */
+function titulosDoItem(item: Historico): TituloCatalogo[] {
+  const nomes =
+    item.itemType === 'MUSIC' ? (item.creator ?? '').split(',').map(normalizeTitle) : [normalizeTitle(item.title)];
+  return [...new Set(nomes.flatMap((nome) => CATALOGO_POR_NOME.get(`${item.itemType}:${nome}`) ?? []))];
+}
+
 /** Gêneros de um item importado: pelos nomes recebidos e pelo que o catálogo sabe dele. */
-function generosDoItem(item: Historico): Set<Genero> {
+function generosDoItem(item: Historico, noCatalogo: TituloCatalogo[]): Set<Genero> {
   const dominio = dominioDoTipo(item.itemType);
   const nomes = item.genres.map(normalizeTitle);
   const encontrados = new Set(
@@ -136,51 +163,101 @@ function generosDoItem(item: Historico): Set<Genero> {
       (id) => GENEROS[id].dominio === dominio && nomes.some((nome) => GENEROS[id].padrao.test(nome))
     )
   );
-
   // Letterboxd e Spotify podem não informar gêneros: usa o mesmo título ou artista do catálogo.
-  const nomeItem = normalizeTitle(item.title);
-  const artistas = (item.creator ?? '').split(',').map(normalizeTitle);
-  for (const titulo of CATALOGO) {
-    if (titulo.type !== item.itemType) continue;
-    const corresponde =
-      titulo.type === 'MUSIC'
-        ? artistas.includes(artistaDe(titulo))
-        : [titulo.title, titulo.originalTitle].some((nome) => nome && normalizeTitle(nome) === nomeItem);
-    if (corresponde) titulo.generos.forEach((id) => encontrados.add(id));
-  }
+  for (const titulo of noCatalogo) titulo.generos.forEach((id) => encontrados.add(id));
   return encontrados;
 }
 
-/** Gêneros que se repetem no histórico importado (os mais frequentes de cada domínio). */
-function generosDoHistorico(historico: Historico[]): Genero[] {
+interface Aprendizado {
+  /** Gêneros que se repetem entre os bem avaliados (os mais frequentes de cada domínio). */
+  favoritos: Genero[];
+  /** Gosto por gênero de -1 a 1, somando as notas de tudo que foi visto. */
+  pesos: PesosGenero;
+  /** Média da personalidade dos títulos do catálogo que a pessoa curtiu. */
+  centro: PersonalityScores | null;
+  /** Quanto esse centro deve pesar (cresce com o número de títulos). */
+  pesoCentro: number;
+}
+
+function aprenderDoHistorico(historico: Historico[]): Aprendizado {
   const contagem = new Map<Genero, number>();
+  const soma = new Map<Genero, number>();
+  const centro: PersonalityScores = { aventura: 0, social: 0, planejamento: 0, abertura: 0 };
+  let massa = 0;
+  let curtidos = 0;
+  const porDominio = new Map<string, number>();
+
   for (const item of historico) {
-    if (item.rating != null && item.rating < NOTA_MINIMA) continue;
-    for (const id of generosDoItem(item)) contagem.set(id, (contagem.get(id) ?? 0) + 1);
+    const dominio = dominioDoTipo(item.itemType);
+    porDominio.set(dominio, (porDominio.get(dominio) ?? 0) + 1);
+    const noCatalogo = titulosDoItem(item);
+    const peso = pesoDaNota(item.rating);
+    for (const id of generosDoItem(item, noCatalogo)) {
+      soma.set(id, (soma.get(id) ?? 0) + peso);
+      if (item.rating == null || item.rating >= NOTA_MINIMA) contagem.set(id, (contagem.get(id) ?? 0) + 1);
+    }
+    // Só o que a pessoa curtiu move a personalidade; músicas repetem o artista, então conta uma.
+    const titulo = noCatalogo[0];
+    if (titulo && peso > 0) {
+      for (const dim of DIMENSOES) centro[dim] += titulo.traits[dim] * peso;
+      massa += peso;
+      curtidos++;
+    }
   }
+
   const frequentes = [...contagem].filter(([, total]) => total >= 2).sort((a, b) => b[1] - a[1]);
-  return (['historias', 'musica'] as const).flatMap((dominio) =>
+  const favoritos = (['historias', 'musica'] as const).flatMap((dominio) =>
     frequentes
       .filter(([id]) => GENEROS[id].dominio === dominio)
       .slice(0, GENEROS_POR_DOMINIO)
       .map(([id]) => id)
   );
+  // tanh satura: um título dá um empurrão, vários do mesmo gênero chegam perto de ±1.
+  const escala = (id: Genero) =>
+    Math.max(ESCALA_MINIMA, FRACAO_DA_ESCALA * (porDominio.get(GENEROS[id].dominio) ?? 0));
+  const pesos = Object.fromEntries(
+    [...soma].map(([id, total]) => [id, Math.tanh(total / escala(id))])
+  ) as PesosGenero;
+  if (massa > 0) for (const dim of DIMENSOES) centro[dim] /= massa;
+
+  return {
+    favoritos,
+    pesos,
+    centro: massa > 0 ? centro : null,
+    pesoCentro: Math.min(PESO_MAX_HISTORICO, curtidos * PESO_POR_TITULO),
+  };
 }
 
-/** Junta as respostas do quiz ao histórico importado. O que a pessoa pediu para evitar prevalece. */
+/**
+ * Junta as respostas do quiz ao histórico importado. O histórico ajusta a personalidade
+ * e o gosto por gênero; o que a pessoa marcou no quiz (gosta/evita) prevalece.
+ */
 export function montarPerfil(rawScores: any, historico: Historico[] = []): PerfilGosto {
   const lista = (valor: unknown) =>
     (Array.isArray(valor) ? valor : []).filter((id): id is Genero => id in GENEROS);
   const evita = new Set(lista(rawScores?.generos?.evita));
-  const gosta = new Set(
-    [...lista(rawScores?.generos?.gosta), ...generosDoHistorico(historico)].filter((id) => !evita.has(id))
-  );
-  return { scores: normalizeScores(rawScores), gosta, evita };
+  const declarados = lista(rawScores?.generos?.gosta);
+  const aprendido = aprenderDoHistorico(historico);
+
+  const scores = normalizeScores(rawScores);
+  if (aprendido.centro) {
+    for (const dim of DIMENSOES) {
+      scores[dim] = (1 - aprendido.pesoCentro) * scores[dim] + aprendido.pesoCentro * aprendido.centro[dim];
+    }
+  }
+
+  const pesos: PesosGenero = { ...aprendido.pesos };
+  for (const id of declarados) pesos[id] = 1;
+  for (const id of evita) pesos[id] = -1;
+
+  const gosta = new Set([...declarados, ...aprendido.favoritos].filter((id) => !evita.has(id)));
+  return { scores, gosta, evita, pesos, vetor: vetorizar(scores, pesos) };
 }
 
 /**
- * Estimativa de agrado de um título. Os do catálogo consideram também os gêneros;
- * os digitados à mão usam só a personalidade, pois não sabemos o gênero deles.
+ * Estimativa de agrado de um título. Os do catálogo são comparados no espaço vetorial
+ * (personalidade + gêneros); os digitados à mão usam só a personalidade, pois não
+ * sabemos o gênero deles.
  */
 export function estimarTitulo(
   perfil: PerfilGosto,
@@ -198,16 +275,19 @@ export function estimarTitulo(
     };
   }
 
-  const dominio = dominioDoTipo(titulo.type);
-  if (![...perfil.gosta].some((id) => GENEROS[id].dominio === dominio)) return base;
+  const { valor, genero } = similaridade(perfil.vetor, vetorDoCatalogo(titulo), dominioDoTipo(titulo.type));
+  if (genero === null) return base;
 
+  const pct = Math.round(valor * 100);
   const favorito = titulo.generos.find((id) => perfil.gosta.has(id));
-  return favorito
-    ? {
-        pct: Math.round(base.pct * 0.5 + 50),
-        justification: `Tem ${GENEROS[favorito].label}, que está entre os seus favoritos.`,
-      }
-    : { pct: Math.round(base.pct * 0.5 + 15), justification: 'Foge um pouco dos seus gêneros favoritos.' };
+  if (favorito) {
+    return { pct, justification: `Tem ${GENEROS[favorito].label}, que está entre os seus favoritos.` };
+  }
+  if (genero > 0) return { pct, justification: 'Lembra o que você costuma curtir.' };
+  if (titulo.generos.some((id) => (perfil.pesos[id] ?? 0) < 0)) {
+    return { pct, justification: 'Tem gêneros que você costuma avaliar mal.' };
+  }
+  return { pct, justification: 'Foge um pouco dos seus gêneros favoritos.' };
 }
 
 /**

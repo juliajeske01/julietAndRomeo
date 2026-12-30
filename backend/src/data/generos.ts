@@ -21,7 +21,7 @@ export const GENEROS = {
   samba: { label: 'samba e axé', dominio: 'musica', padrao: /samba|pagode|\baxe\b/ },
   indie: { label: 'indie', dominio: 'musica', padrao: /indie|alternativ/ },
   soul: { label: 'soul e R&B', dominio: 'musica', padrao: /soul|r&b/ },
-  eletronica: { label: 'eletrônica', dominio: 'musica', padrao: /electro|eletro|house|techno|\bedm\b/ },
+  eletronica: { label: 'eletrônica', dominio: 'musica', padrao: /electro|eletro|house|techno|\bedm\b|\bdance\b/ },
   rap: { label: 'rap', dominio: 'musica', padrao: /\brap\b|hip.?hop|\btrap\b/ },
 } satisfies Record<string, { label: string; dominio: Dominio; padrao: RegExp }>;
 

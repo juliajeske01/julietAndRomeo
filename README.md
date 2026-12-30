@@ -223,14 +223,25 @@ Para ativar, com uma conta Premium:
 2. Preencha `SPOTIFY_CLIENT_ID` e `SPOTIFY_CLIENT_SECRET` no `backend/.env` e reinicie o backend. Não versione o Secret.
 3. Adicione as contas que vão usar o app em *User Management*.
 
+**O que o app lê:** as mais ouvidas das últimas 4 semanas, dos últimos 6 meses e de sempre, e as 50 últimas tocadas (permissões `user-top-read` e `user-read-recently-played`). Quem conectou antes da segunda permissão precisa desconectar e conectar de novo para que as tocadas recentemente entrem.
+
+**Gêneros:** o Spotify não informa mais os gêneros dos artistas nesse plano da API. Depois de cada sincronização, o backend consulta o Deezer (API pública, sem chave) e grava os gêneros aos poucos, respeitando o limite de pedidos do Deezer. As dicas de música melhoram quando essa etapa termina.
+
 Referência: [níveis de acesso da API do Spotify](https://developer.spotify.com/documentation/web-api/concepts/access-tiers).
 
-### Letterboxd: histórico completo só por CSV
+### Letterboxd: histórico completo por scraping
 
-- **Conectar pelo nome de usuário traz só a atividade recente.** O app lê o diário público (RSS), que não inclui o histórico inteiro.
-- **Para trazer tudo, é preciso importar um CSV:**
+O Letterboxd não tem API aberta. Ao conectar pelo nome de usuário, o app faz duas leituras:
+
+1. **Na hora:** o diário público (RSS), com as atividades recentes. Os gêneros vêm da página de cada filme.
+2. **Em segundo plano:** todos os filmes do perfil (`/usuario/films/`, 72 por página, até 50 páginas), com as notas. Os gêneros vêm das grades filtradas do próprio perfil (`/usuario/films/genre/horror/`, etc.), que são umas dezenas de páginas, em vez de uma por filme. A tela Conexões mostra o andamento.
+
+- **Bloqueio anti-robô:** as páginas do perfil ficam atrás de uma verificação do Cloudflare que recusa o `fetch` comum. O backend usa a biblioteca open source [got-scraping](https://github.com/apify/got-scraping) (Apify, Apache-2.0), que imita os cabeçalhos e a assinatura TLS de um navegador. O pacote é só ESM; por isso o `tsconfig` usa `"module": "node16"`, que mantém o `import()` dinâmico no CommonJS.
+- **Ritmo:** um pedido a cada 0,5 s, um por vez para o servidor inteiro. Um perfil com ~2.600 filmes leva alguns minutos.
+- **Fragilidade:** scraping depende do HTML do site e da verificação anti-robô; se o Letterboxd mudar um dos dois, a leitura para de funcionar até o parser ser ajustado. Os termos de uso do Letterboxd restringem a coleta automatizada; o app só lê o perfil público que a própria pessoa informou.
+- **Alternativa por CSV**, se a leitura automática falhar:
   1. No site do Letterboxd, exporte seus dados nas configurações da conta e extraia o arquivo baixado.
-  2. No app, abra **Conexões → Importar histórico completo (CSV)**.
+  2. No app, abra **Conexões → Importar por arquivo (CSV)**.
   3. Cole o conteúdo de `ratings.csv` (filmes com nota) ou `watched.csv` (todos os vistos).
 - Os filmes importados contam como gosto e deixam de ser sugeridos; não entram nos Salvos.
 
